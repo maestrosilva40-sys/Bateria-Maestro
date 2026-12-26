@@ -6811,6 +6811,19 @@
     return rhythm.timeSig || "4/4";
   };
 
+  /* =========================================================================
+   PATCH: FÓRMULA DE COMPASSO INDEPENDENTE POR PARTE (COM GRADE DINÂMICA)
+   ========================================================================= */
+
+
+  window.getSectionTimeSig = function (rhythm, sectionKey) {
+    if (!rhythm) return "4/4";
+    if (rhythm.sectionTimeSigs && rhythm.sectionTimeSigs[sectionKey]) {
+      return rhythm.sectionTimeSigs[sectionKey];
+    }
+    return rhythm.timeSig || "4/4";
+  };
+
   function syncTimeSigDropdown() {
     if (typeof seqDraftRhythm === "undefined" || !seqDraftRhythm) return;
     if (typeof seqActiveSection === "undefined" || !seqActiveSection) return;
@@ -6824,24 +6837,60 @@
     }
   }
 
-  // Atualiza o dropdown sempre que você troca de aba (Ritmo 1, Ritmo 2, Viradas...)
+  // Intercepta renderSequencerGrid para desenhar a grade usando o compasso da aba ativa
+  if (typeof window.renderSequencerGrid === "function" && !window.renderSequencerGrid._patchedTimeSig) {
+    const origRender = window.renderSequencerGrid;
+    window.renderSequencerGrid = function () {
+      if (typeof seqDraftRhythm !== "undefined" && seqDraftRhythm && typeof seqActiveSection !== "undefined" && seqActiveSection) {
+        const realPart1TimeSig = (seqDraftRhythm.sectionTimeSigs && seqDraftRhythm.sectionTimeSigs.part1) || seqDraftRhythm.timeSig || "4/4";
+        const activeTimeSig = window.getSectionTimeSig(seqDraftRhythm, seqActiveSection);
+
+        // Temporariamente ajusta seqDraftRhythm.timeSig para o render ler a parte atual
+        seqDraftRhythm.timeSig = activeTimeSig;
+        if (typeof normalizeRhythmStructure === "function") {
+          normalizeRhythmStructure(seqDraftRhythm);
+        }
+
+        const result = origRender.apply(this, arguments);
+
+        // Restaura o timeSig geral do ritmo (part1) para não contaminar outras abas
+        seqDraftRhythm.timeSig = realPart1TimeSig;
+        syncTimeSigDropdown();
+        return result;
+      }
+      return origRender.apply(this, arguments);
+    };
+    window.renderSequencerGrid._patchedTimeSig = true;
+  }
+
+  // Atualiza o dropdown e a grade sempre que você troca de aba
   document.addEventListener("click", function (e) {
     const tab = e.target.closest("#seqSectionTabs .seq-tab");
     if (tab) {
-      setTimeout(syncTimeSigDropdown, 10);
+      setTimeout(function () {
+        syncTimeSigDropdown();
+        if (typeof window.renderSequencerGrid === "function") {
+          window.renderSequencerGrid();
+        }
+      }, 15);
     }
   });
 
-  // Garante o valor correto ao abrir o editor
+  // Garante o valor e a grade corretos ao abrir o editor
   if (typeof window.launchSequencerUI === "function") {
     const origLaunch = window.launchSequencerUI;
     window.launchSequencerUI = function () {
       origLaunch.apply(this, arguments);
-      setTimeout(syncTimeSigDropdown, 10);
+      setTimeout(function () {
+        syncTimeSigDropdown();
+        if (typeof window.renderSequencerGrid === "function") {
+          window.renderSequencerGrid();
+        }
+      }, 15);
     };
   }
 
-  console.log("[Patch] Fórmula de compasso independente por parte ativada.");
+  console.log("[Patch] Fórmula de compasso e grade independente por parte ativadas.");
 })();
 </script>
 </body></html>

@@ -4499,10 +4499,12 @@
     document.getElementById('btnCreateNewRhythm').addEventListener('click', openSequencerForNew);
 
     document.getElementById('seqTimeSigSelect').addEventListener('change', (e) => {
-      seqDraftRhythm.timeSig = e.target.value;
-      normalizeRhythmStructure(seqDraftRhythm);
-      renderSequencerGrid();
-    });
+  if (!seqDraftRhythm.sectionTimeSigs) seqDraftRhythm.sectionTimeSigs = {};
+  seqDraftRhythm.sectionTimeSigs[seqActiveSection] = e.target.value;
+  if (seqActiveSection === 'part1') seqDraftRhythm.timeSig = e.target.value;
+  normalizeRhythmStructure(seqDraftRhythm);
+  renderSequencerGrid();
+});
 
     document.getElementById('seqMeasuresSelect').addEventListener('change', (e) => {
       const mVal = parseInt(e.target.value, 10) || 1;
@@ -6795,124 +6797,51 @@
     navigator.serviceWorker.register('sw.js');
   }
   
+/* =========================================================================
+   PATCH: FÓRMULA DE COMPASSO INDEPENDENTE POR PARTE (sectionTimeSigs)
+   ========================================================================= */
 (function () {
   "use strict";
 
-  function getStepsForMeter(meter) {
-    if (meter === "3/4") return 12;
-    if (meter === "2/4") return 8;
-    return 16; // padrão 4/4
-  }
-
-  function getBeatsForMeter(meter) {
-    if (meter === "3/4") return 3;
-    if (meter === "2/4") return 2;
-    return 4; // padrão 4/4
-  }
-
-  // Garante que o objeto de ritmo tenha o mapa partMeters
-  function ensurePartMeters(rhythm) {
-    if (!rhythm) return {};
-    if (!rhythm.partMeters || typeof rhythm.partMeters !== "object") {
-      rhythm.partMeters = {};
-    }
-    return rhythm.partMeters;
-  }
-
-  // Descobre o compasso da parte ativa
-  window.getMeterForSection = function (rhythm, sectionKey) {
+  window.getSectionTimeSig = function (rhythm, sectionKey) {
     if (!rhythm) return "4/4";
-    const fallback = rhythm.meter || "4/4";
-    if (!sectionKey) return fallback;
-    const map = ensurePartMeters(rhythm);
-    return map[sectionKey] || fallback;
+    if (rhythm.sectionTimeSigs && rhythm.sectionTimeSigs[sectionKey]) {
+      return rhythm.sectionTimeSigs[sectionKey];
+    }
+    return rhythm.timeSig || "4/4";
   };
 
-  // Define o compasso apenas para a parte específica
-  window.setMeterForSection = function (rhythm, sectionKey, newMeter) {
-    if (!rhythm || !sectionKey) return;
-    const map = ensurePartMeters(rhythm);
-    map[sectionKey] = newMeter;
-    // Mantém o meter geral sincronizado caso seja a parte A
-    if (sectionKey === "A") {
-      rhythm.meter = newMeter;
-    }
-  };
+  function syncTimeSigDropdown() {
+    if (typeof seqDraftRhythm === "undefined" || !seqDraftRhythm) return;
+    if (typeof seqActiveSection === "undefined" || !seqActiveSection) return;
 
-  // Atualiza a grade do editor e os seletores para refletir a parte atual
-  function syncEditorMeterUI() {
-    if (typeof currentRhythm === "undefined" || !currentRhythm) return;
-    const section = (typeof editorSection !== "undefined" && editorSection) ? editorSection : "A";
-    const meter = window.getMeterForSection(currentRhythm, section);
+    const sel = document.getElementById("seqTimeSigSelect");
+    if (!sel) return;
 
-    const meterSelect = document.getElementById("editor-meter") || document.getElementById("rhythm-meter") || document.querySelector("select[id*='meter']");
-    if (meterSelect && meterSelect.value !== meter) {
-      meterSelect.value = meter;
-    }
-
-    // Atualiza variável global de passos se existir no app
-    const steps = getStepsForMeter(meter);
-    if (typeof window.stepsPerBar !== "undefined") {
-      window.stepsPerBar = steps;
-    }
-    if (typeof renderSequencer === "function") {
-      renderSequencer();
-    } else if (typeof renderEditor === "function") {
-      renderEditor();
+    const partTimeSig = window.getSectionTimeSig(seqDraftRhythm, seqActiveSection);
+    if (sel.value !== partTimeSig) {
+      sel.value = partTimeSig;
     }
   }
 
-  // Intercepta mudança no dropdown de compasso do editor
-  function bindMeterSelect() {
-    const meterSelect = document.getElementById("editor-meter") || document.getElementById("rhythm-meter") || document.querySelector("select[id*='meter']");
-    if (!meterSelect || meterSelect.dataset.independentMeterBound) return;
-    meterSelect.dataset.independentMeterBound = "1";
-
-    meterSelect.addEventListener("change", function (e) {
-      if (typeof currentRhythm === "undefined" || !currentRhythm) return;
-      const section = (typeof editorSection !== "undefined" && editorSection) ? editorSection : "A";
-      const newMeter = e.target.value;
-
-      window.setMeterForSection(currentRhythm, section, newMeter);
-
-      // Redimensiona apenas os arrays da parte atual sem destruir o restante do ritmo
-      const targetSteps = getStepsForMeter(newMeter);
-      const secData = (currentRhythm.patterns && currentRhythm.patterns[section]) || currentRhythm[section];
-      if (secData && typeof secData === "object") {
-        Object.keys(secData).forEach(inst => {
-          if (Array.isArray(secData[inst])) {
-            while (secData[inst].length < targetSteps) secData[inst].push(0);
-            if (secData[inst].length > targetSteps) secData[inst].length = targetSteps;
-          }
-        });
-      }
-
-      if (typeof saveState === "function") saveState();
-      syncEditorMeterUI();
-    });
-  }
-
-  // Intercepta cliques nas abas/botões de seleção de parte no editor
+  // Atualiza o dropdown sempre que você troca de aba (Ritmo 1, Ritmo 2, Viradas...)
   document.addEventListener("click", function (e) {
-    const btn = e.target.closest("[data-section], [data-part], .editor-tab, .section-tab");
-    if (btn) {
-      setTimeout(syncEditorMeterUI, 20);
+    const tab = e.target.closest("#seqSectionTabs .seq-tab");
+    if (tab) {
+      setTimeout(syncTimeSigDropdown, 10);
     }
   });
 
-  // Inicializa quando o DOM estiver pronto
-  function initIndependentMeters() {
-    bindMeterSelect();
-    setTimeout(syncEditorMeterUI, 150);
+  // Garante o valor correto ao abrir o editor
+  if (typeof window.launchSequencerUI === "function") {
+    const origLaunch = window.launchSequencerUI;
+    window.launchSequencerUI = function () {
+      origLaunch.apply(this, arguments);
+      setTimeout(syncTimeSigDropdown, 10);
+    };
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initIndependentMeters);
-  } else {
-    initIndependentMeters();
-  }
-
-  console.log("[Patch] Fórmulas de compasso independentes por parte ativadas.");
+  console.log("[Patch] Fórmula de compasso independente por parte ativada.");
 })();
 </script>
 </body></html>

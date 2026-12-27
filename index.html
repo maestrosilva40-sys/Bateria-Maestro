@@ -2597,43 +2597,58 @@
       return fallback;
     }
 
-    function normalizeRhythmStructure(rObj) {
-      if (!rObj) return;
-      const timeSig = (rObj.timeSig === '3/4' || rObj.timeSig === '2/4') ? rObj.timeSig : '4/4';
-      const beats = timeSig === '3/4' ? 3 : (timeSig === '2/4' ? 2 : 4);
-      const stepsPerMeasure = beats * 4;
-      const baseMeasures = [1, 2, 3, 4].includes(rObj.measures) ? rObj.measures : 1;
+   function getSectionTimeSig(rObj, secKey) {
+  if (!rObj) return '4/4';
+  const fallback = (rObj.timeSig === '3/4' || rObj.timeSig === '2/4') ? rObj.timeSig : '4/4';
+  if (rObj.sectionTimeSigs && (rObj.sectionTimeSigs[secKey] === '4/4' || rObj.sectionTimeSigs[secKey] === '3/4' || rObj.sectionTimeSigs[secKey] === '2/4')) {
+    return rObj.sectionTimeSigs[secKey];
+  }
+  return fallback;
+}
 
-      rObj.timeSig = timeSig;
-      rObj.measures = baseMeasures;
-      if (!rObj.sectionMeasures || typeof rObj.sectionMeasures !== 'object') {
-        rObj.sectionMeasures = {};
+function normalizeRhythmStructure(rObj) {
+  if (!rObj) return;
+  const baseTimeSig = (rObj.timeSig === '3/4' || rObj.timeSig === '2/4') ? rObj.timeSig : '4/4';
+  const baseMeasures = [1, 2, 3, 4].includes(rObj.measures) ? rObj.measures : 1;
+
+  rObj.timeSig = baseTimeSig;
+  rObj.measures = baseMeasures;
+  if (!rObj.sectionMeasures || typeof rObj.sectionMeasures !== 'object') {
+    rObj.sectionMeasures = {};
+  }
+  if (!rObj.sectionTimeSigs || typeof rObj.sectionTimeSigs !== 'object') {
+    rObj.sectionTimeSigs = {};
+  }
+
+  ALL_SEQ_SECTIONS.forEach(sec => {
+    const secTimeSig = getSectionTimeSig(rObj, sec);
+    rObj.sectionTimeSigs[sec] = secTimeSig;
+    const beats = secTimeSig === '3/4' ? 3 : (secTimeSig === '2/4' ? 2 : 4);
+    const stepsPerMeasure = beats * 4;
+
+    if (![1, 2, 3, 4].includes(rObj.sectionMeasures[sec])) {
+      if (Array.isArray(rObj[sec]) && rObj[sec].length > 0) {
+        const inferred = Math.round(rObj[sec].length / stepsPerMeasure);
+        rObj.sectionMeasures[sec] = [1, 2, 3, 4].includes(inferred) ? inferred : baseMeasures;
+      } else {
+        rObj.sectionMeasures[sec] = sec === 'intro' ? 1 : baseMeasures;
       }
-
-      ALL_SEQ_SECTIONS.forEach(sec => {
-        if (![1, 2, 3, 4].includes(rObj.sectionMeasures[sec])) {
-          if (Array.isArray(rObj[sec]) && rObj[sec].length > 0) {
-            const inferred = Math.round(rObj[sec].length / stepsPerMeasure);
-            rObj.sectionMeasures[sec] = [1, 2, 3, 4].includes(inferred) ? inferred : baseMeasures;
-          } else {
-            rObj.sectionMeasures[sec] = sec === 'intro' ? 1 : baseMeasures;
-          }
-        }
-        const mCount = rObj.sectionMeasures[sec];
-        const targetLen = stepsPerMeasure * mCount;
-        if (!Array.isArray(rObj[sec])) {
-          rObj[sec] = sec === 'marcacao'
-            ? DEFAULT_MARCACAO.slice(0, stepsPerMeasure).map(s => [...s])
-            : [];
-        }
-        while (rObj[sec].length < targetLen) {
-          rObj[sec].push([]);
-        }
-        if (rObj[sec].length > targetLen) {
-          rObj[sec] = rObj[sec].slice(0, targetLen);
-        }
-      });
     }
+    const mCount = rObj.sectionMeasures[sec];
+    const targetLen = stepsPerMeasure * mCount;
+    if (!Array.isArray(rObj[sec])) {
+      rObj[sec] = sec === 'marcacao'
+        ? DEFAULT_MARCACAO.slice(0, stepsPerMeasure).map(s => [...s])
+        : [];
+    }
+    while (rObj[sec].length < targetLen) {
+      rObj[sec].push([]);
+    }
+    if (rObj[sec].length > targetLen) {
+      rObj[sec] = rObj[sec].slice(0, targetLen);
+    }
+  });
+}
 
     function syncCustomRhythmsToEngine() {
       Object.entries(appData.customRhythms).forEach(([k, v]) => {
@@ -3068,15 +3083,17 @@
     let lastAutoChosenFill = null;
 
     function getRhythmMetrics(rObj, secKey = null) {
-      const timeSig = (rObj && (rObj.timeSig === '3/4' || rObj.timeSig === '2/4')) ? rObj.timeSig : '4/4';
-      const beatsPerMeasure = timeSig === '3/4' ? 3 : (timeSig === '2/4' ? 2 : 4);
-      const stepsPerMeasure = beatsPerMeasure * 4;
-      const measures = secKey
-        ? getSectionMeasureCount(rObj, secKey)
-        : ((rObj && [1, 2, 3, 4].includes(rObj.measures)) ? rObj.measures : 1);
-      const totalSteps = stepsPerMeasure * measures;
-      return { timeSig, beatsPerMeasure, stepsPerMeasure, measures, totalSteps };
-    }
+  const timeSig = secKey
+    ? getSectionTimeSig(rObj, secKey)
+    : ((rObj && (rObj.timeSig === '3/4' || rObj.timeSig === '2/4')) ? rObj.timeSig : '4/4');
+  const beatsPerMeasure = timeSig === '3/4' ? 3 : (timeSig === '2/4' ? 2 : 4);
+  const stepsPerMeasure = beatsPerMeasure * 4;
+  const measures = secKey
+    ? getSectionMeasureCount(rObj, secKey)
+    : ((rObj && [1, 2, 3, 4].includes(rObj.measures)) ? rObj.measures : 1);
+  const totalSteps = stepsPerMeasure * measures;
+  return { timeSig, beatsPerMeasure, stepsPerMeasure, measures, totalSteps };
+}
 
     function updateBeatBars(beatIdx, isCountIn = false) {
       const barsBox = document.getElementById('beatBarsContainer');
@@ -3113,7 +3130,8 @@
       nextNoteTime += 0.25 * secondsPerBeat;
 
       const rData = RHYTHMS[currentRhythm] || Object.values(RHYTHMS)[0];
-      const { stepsPerMeasure, totalSteps } = getRhythmMetrics(rData);
+      const activeSecKey = isCountingIn ? 'intro' : (playingEnding ? 'ending' : (playingFillType ? (playingFillType === 'v2' ? 'fill2' : 'fill1') : (isMarcacao ? 'marcacao' : `part${activePart}`)));
+const { stepsPerMeasure, totalSteps } = getRhythmMetrics(rData, activeSecKey);
 
       if (isCountingIn) {
         const introMetrics = getRhythmMetrics(rData, 'intro');
@@ -3196,7 +3214,8 @@
     function scheduleCurrentStep(time) {
       const rData = RHYTHMS[currentRhythm] || Object.values(RHYTHMS)[0];
       normalizeRhythmStructure(rData);
-      const { stepsPerMeasure } = getRhythmMetrics(rData);
+      const activeSecKey = isCountingIn ? 'intro' : (playingEnding ? 'ending' : (playingFillType ? (playingFillType === 'v2' ? 'fill2' : 'fill1') : (isMarcacao ? 'marcacao' : `part${activePart}`)));
+const { stepsPerMeasure } = getRhythmMetrics(rData, activeSecKey);
 
       const delayMs = Math.max(0, (time - engine.ctx.currentTime) * 1000);
 
@@ -6797,100 +6816,6 @@
     navigator.serviceWorker.register('sw.js');
   }
   
-/* =========================================================================
-   PATCH: FÓRMULA DE COMPASSO INDEPENDENTE POR PARTE (sectionTimeSigs)
-   ========================================================================= */
-(function () {
-  "use strict";
 
-  window.getSectionTimeSig = function (rhythm, sectionKey) {
-    if (!rhythm) return "4/4";
-    if (rhythm.sectionTimeSigs && rhythm.sectionTimeSigs[sectionKey]) {
-      return rhythm.sectionTimeSigs[sectionKey];
-    }
-    return rhythm.timeSig || "4/4";
-  };
-
-  /* =========================================================================
-   PATCH: FÓRMULA DE COMPASSO INDEPENDENTE POR PARTE (COM GRADE DINÂMICA)
-   ========================================================================= */
-
-
-  window.getSectionTimeSig = function (rhythm, sectionKey) {
-    if (!rhythm) return "4/4";
-    if (rhythm.sectionTimeSigs && rhythm.sectionTimeSigs[sectionKey]) {
-      return rhythm.sectionTimeSigs[sectionKey];
-    }
-    return rhythm.timeSig || "4/4";
-  };
-
-  function syncTimeSigDropdown() {
-    if (typeof seqDraftRhythm === "undefined" || !seqDraftRhythm) return;
-    if (typeof seqActiveSection === "undefined" || !seqActiveSection) return;
-
-    const sel = document.getElementById("seqTimeSigSelect");
-    if (!sel) return;
-
-    const partTimeSig = window.getSectionTimeSig(seqDraftRhythm, seqActiveSection);
-    if (sel.value !== partTimeSig) {
-      sel.value = partTimeSig;
-    }
-  }
-
-  // Intercepta renderSequencerGrid para desenhar a grade usando o compasso da aba ativa
-  if (typeof window.renderSequencerGrid === "function" && !window.renderSequencerGrid._patchedTimeSig) {
-    const origRender = window.renderSequencerGrid;
-    window.renderSequencerGrid = function () {
-      if (typeof seqDraftRhythm !== "undefined" && seqDraftRhythm && typeof seqActiveSection !== "undefined" && seqActiveSection) {
-        const realPart1TimeSig = (seqDraftRhythm.sectionTimeSigs && seqDraftRhythm.sectionTimeSigs.part1) || seqDraftRhythm.timeSig || "4/4";
-        const activeTimeSig = window.getSectionTimeSig(seqDraftRhythm, seqActiveSection);
-
-        // Temporariamente ajusta seqDraftRhythm.timeSig para o render ler a parte atual
-        seqDraftRhythm.timeSig = activeTimeSig;
-        if (typeof normalizeRhythmStructure === "function") {
-          normalizeRhythmStructure(seqDraftRhythm);
-        }
-
-        const result = origRender.apply(this, arguments);
-
-        // Restaura o timeSig geral do ritmo (part1) para não contaminar outras abas
-        seqDraftRhythm.timeSig = realPart1TimeSig;
-        syncTimeSigDropdown();
-        return result;
-      }
-      return origRender.apply(this, arguments);
-    };
-    window.renderSequencerGrid._patchedTimeSig = true;
-  }
-
-  // Atualiza o dropdown e a grade sempre que você troca de aba
-  document.addEventListener("click", function (e) {
-    const tab = e.target.closest("#seqSectionTabs .seq-tab");
-    if (tab) {
-      setTimeout(function () {
-        syncTimeSigDropdown();
-        if (typeof window.renderSequencerGrid === "function") {
-          window.renderSequencerGrid();
-        }
-      }, 15);
-    }
-  });
-
-  // Garante o valor e a grade corretos ao abrir o editor
-  if (typeof window.launchSequencerUI === "function") {
-    const origLaunch = window.launchSequencerUI;
-    window.launchSequencerUI = function () {
-      origLaunch.apply(this, arguments);
-      setTimeout(function () {
-        syncTimeSigDropdown();
-        if (typeof window.renderSequencerGrid === "function") {
-          window.renderSequencerGrid();
-        }
-      }, 15);
-    };
-  }
-
-  console.log("[Patch] Fórmula de compasso e grade independente por parte ativadas.");
-})();
 </script>
 </body></html>

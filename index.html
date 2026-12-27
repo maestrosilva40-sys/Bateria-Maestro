@@ -3165,7 +3165,7 @@ const { stepsPerMeasure, totalSteps } = getRhythmMetrics(rData, activeSecKey);
         const stopAt = Math.min(endingGrid.length, lastFilled + 2);
         if (currentStep >= stopAt) {
           if (typeof triggerStepSounds === 'function') {
-  triggerStepSounds(['Crash'], nextNoteTime, currentStep, false);
+  triggerStepSounds([], nextNoteTime, currentStep, true);
 }
 stopPlayback(true);
         }

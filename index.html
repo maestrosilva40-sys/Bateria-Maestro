@@ -6821,4 +6821,161 @@ const { stepsPerMeasure } = getRhythmMetrics(rData, activeSecKey);
   
 
 </script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(function () {
+  "use strict";
+
+  const SUPABASE_URL = "https://sgbchhclgecweppkyhgo.supabase.co";
+  const SUPABASE_KEY = "sb_publishable_rsGUXns2VuYXw_io_nFaNQ_PvPAUSG2";
+  const SYNC_ID = "padrao";
+  const LAST_SYNC_KEY = "__bateria_maestro_last_sync_at";
+
+  if (!window.supabase || typeof window.supabase.createClient !== "function") {
+    console.warn("[Sync] Biblioteca Supabase não carregou (modo offline).");
+    return;
+  }
+
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  let isApplyingRemote = false;
+  let pushTimer = null;
+
+  // Coleta todo o estado salvo no localStorage do app
+  function collectLocalPayload() {
+    const data = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || k === LAST_SYNC_KEY) continue;
+      data[k] = localStorage.getItem(k);
+    }
+    return data;
+  }
+
+  // Envia os dados locais para o Supabase
+  async function pushToCloud() {
+    if (isApplyingRemote || !navigator.onLine) return;
+    try {
+      const payload = collectLocalPayload();
+      const nowIso = new Date().toISOString();
+      const { error } = await sb
+        .from("bateria_maestro_sync")
+        .upsert({ id: SYNC_ID, payload, updated_at: nowIso });
+      if (error) throw error;
+      localStorage.setItem(LAST_SYNC_KEY, nowIso);
+      console.log("[Sync] Dados enviados para o Supabase.");
+    } catch (err) {
+      console.warn("[Sync] Falha ao enviar (seguindo offline):", err.message);
+    }
+  }
+
+  function schedulePush() {
+    if (isApplyingRemote) return;
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(pushToCloud, 800);
+  }
+
+  // Aplica dados vindos do Supabase no localStorage local
+  function applyRemotePayload(payload, updatedAt) {
+    if (!payload || typeof payload !== "object") return false;
+    isApplyingRemote = true;
+    try {
+      Object.keys(payload).forEach((k) => {
+        if (k === LAST_SYNC_KEY) return;
+        const val = payload[k];
+        if (val === null || val === undefined) {
+          localStorage.removeItem(k);
+        } else {
+          localStorage.setItem(k, String(val));
+        }
+      });
+      if (updatedAt) localStorage.setItem(LAST_SYNC_KEY, updatedAt);
+      return true;
+    } finally {
+      isApplyingRemote = false;
+    }
+  }
+
+  // Ao abrir: busca a versão da nuvem e compara com a local
+  async function pullFromCloud(reloadIfNewer = true) {
+    if (!navigator.onLine) return;
+    try {
+      const { data, error } = await sb
+        .from("bateria_maestro_sync")
+        .select("payload, updated_at")
+        .eq("id", SYNC_ID)
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) {
+        // Primeira vez: sobe os dados deste aparelho para criar o registro inicial
+        await pushToCloud();
+        return;
+      }
+
+      const localAt = localStorage.getItem(LAST_SYNC_KEY);
+      const remoteTime = new Date(data.updated_at).getTime();
+      const localTime = localAt ? new Date(localAt).getTime() : 0;
+
+      if (remoteTime > localTime) {
+        applyRemotePayload(data.payload, data.updated_at);
+        console.log("[Sync] Versão mais nova baixada do Supabase.");
+        if (reloadIfNewer) {
+          location.reload();
+        }
+      }
+    } catch (err) {
+      console.warn("[Sync] Falha ao buscar nuvem:", err.message);
+    }
+  }
+
+  // Intercepta qualquer gravação no localStorage (incluindo saveAllData)
+  const origSetItem = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = function (key, value) {
+    origSetItem(key, value);
+    if (key !== LAST_SYNC_KEY) {
+      schedulePush();
+    }
+  };
+
+  // Se o app tiver saveAllData, garante o envio também após salvar
+  if (typeof window.saveAllData === "function") {
+    const origSaveAll = window.saveAllData;
+    window.saveAllData = function () {
+      const res = origSaveAll.apply(this, arguments);
+      schedulePush();
+      return res;
+    };
+  }
+
+  // Escuta alterações em tempo real vindas de outro aparelho
+  sb.channel("bateria_maestro_sync_channel")
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "bateria_maestro_sync",
+        filter: `id=eq.${SYNC_ID}`
+      },
+      (msg) => {
+        const row = msg.new;
+        if (!row || !row.payload) return;
+        const localAt = localStorage.getItem(LAST_SYNC_KEY);
+        const remoteTime = new Date(row.updated_at).getTime();
+        const localTime = localAt ? new Date(localAt).getTime() : 0;
+        if (remoteTime > localTime) {
+          applyRemotePayload(row.payload, row.updated_at);
+          console.log("[Sync] Atualização em tempo real recebida.");
+        }
+      }
+    )
+    .subscribe();
+
+  // Ao voltar a internet, sincroniza
+  window.addEventListener("online", () => pullFromCloud(true));
+
+  // Primeira sincronização ao abrir o app
+  pullFromCloud(true);
+})();
+</script>
 </body></html>

@@ -1541,6 +1541,7 @@
           <div class="row-btns">
             <button class="row-icon-btn" id="btnRenameActivePl" title="Renomear repertório">✎</button>
             <button class="btn-delete-song" id="btnClearActivePl" style="font-size:0.82rem;">Limpar</button>
+            <button class="btn-delete-song" id="btnDeleteActivePl" style="font-size:0.82rem;">Excluir</button>
           </div>
         </div>
         <input type="text" class="search-input" id="searchInPlaylistInput" placeholder="Buscar no repertório...">
@@ -3775,7 +3776,22 @@ const { stepsPerMeasure } = getRhythmMetrics(rData, activeSecKey);
       renderPlaylistsSidebar();
       renderActiveSongsColumn();
     });
+document.getElementById('btnDeleteActivePl').addEventListener('click', () => {
+  const pl = getActivePlaylist();
+  if (!pl) return;
+  if (appData.playlists.length <= 1) {
+    alert('Você precisa manter pelo menos 1 repertório.');
+    return;
+  }
+  if (!confirm(`Excluir permanentemente o repertório "${pl.name}" e todas as suas músicas?`)) return;
 
+  appData.playlists = appData.playlists.filter(p => p.id !== pl.id);
+  appData.activePlaylistId = appData.playlists[0].id;
+  saveAllData();
+  loadSongFromPlaylist(0);
+  renderPlaylistsSidebar();
+  renderActiveSongsColumn();
+});
     let draggedSongIdx = null;
 
     function renderActiveSongsColumn() {
